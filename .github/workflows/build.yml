@@ -16,7 +16,7 @@ jobs:
           gradle-version: 8.7
       - name: Build
         run: |
-          unzip -o "project (1).zip" -d proj
+          unzip -o ocrapp.zip -d proj
           cd proj
           gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4

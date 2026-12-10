@@ -15,11 +15,18 @@ jobs:
         with:
           gradle-version: 8.7
       - name: Build
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
         run: |
           unzip -o ocrapp.zip -d proj
           cd proj
-          gradle assembleDebug --no-daemon
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ocr.p12"
+            export KEYSTORE_PATH="$RUNNER_TEMP/ocr.p12"
+          fi
+          gradle assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: OCRReader-apk
-          path: proj/app/build/outputs/apk/debug/*.apk
+          name: OCRScreenReader-apk
+          path: proj/app/build/outputs/apk/release/*.apk

@@ -1,45 +1,61 @@
 name: Build APK
+
 on:
   push:
+    branches: [main, master]
   workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      HAS_KEY: ${{ secrets.KEYSTORE_B64 != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      # If UsbCast.zip is in the repo, unzip it. If the files were extracted into the repo, build directly.
+      - name: Locate project
+        run: |
+          if [ -f UsbCast.zip ]; then
+            mkdir -p proj
+            unzip -q -o UsbCast.zip -d proj
+            echo "PROJECT_DIR=proj/UsbCast" >> "$GITHUB_ENV"
+          else
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: "17"
+
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.7
-      - name: Build
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-          KEY_PASS: ${{ secrets.KEY_PASS }}
-        run: |
-          unzip -o ocrapp.zip -d proj
-          cd proj
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ocr.p12"
-            export KEYSTORE_PATH="$RUNNER_TEMP/ocr.p12"
-          fi
-          gradle assembleRelease --no-daemon
-      - uses: actions/upload-artifact@v4
+          gradle-version: "8.7"
+
+      # The build steps live in ci/build.sh inside the project, so future changes
+      # only need a new UsbCast.zip, not an edit of this workflow.
+      - name: Build APK
+        run: bash "$PROJECT_DIR/ci/build.sh" "${{ github.run_number }}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: OCRScreenReader-apk
-          path: proj/app/build/outputs/apk/release/*.apk
+          name: UsbCast-APK
+          path: ${{ env.PROJECT_DIR }}/out/UsbCast-build-${{ github.run_number }}.apk
+
+      # The in-app updater reads the newest release of this repository.
       - name: Publish release
-        if: env.HAS_KEY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "build-${{ github.run_number }}" proj/app/build/outputs/apk/release/*.apk \
-            --repo "${{ github.repository }}" \
-            --title "OCR Screen Reader build ${{ github.run_number }}" \
-            --notes-file proj/app/src/main/res/raw/whats_new.txt
+          NOTES="$PROJECT_DIR/RELEASE_NOTES.md"
+          [ -f "$NOTES" ] || echo "USB Screen Casting build ${{ github.run_number }}" > "$NOTES"
+          gh release create "build-${{ github.run_number }}" \
+            "$PROJECT_DIR/out/UsbCast-build-${{ github.run_number }}.apk" \
+            --target "${{ github.sha }}" \
+            --title "USB Screen Casting build ${{ github.run_number }}" \
+            --notes-file "$NOTES" \
+            --latest
